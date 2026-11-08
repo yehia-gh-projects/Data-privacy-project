@@ -1,0 +1,35 @@
+services:
+  juice-shop:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bue-juice-shop
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./logs:/juice-shop/logs
+    networks:
+      - privacy-net
+    restart: unless-stopped
+
+  waf:
+    image: owasp/modsecurity-crs:nginx-alpine
+    container_name: bue-modsec-waf
+    ports:
+      - "8080:8080"
+    environment:
+      - BACKEND=http://juice-shop:3000
+      - PARANOIA=1
+      - ANOMALY_INBOUND=5
+      - MODSEC_RULE_ENGINE=On
+    volumes:
+      - ./waf-rules:/etc/modsecurity.d/custom-rules:ro
+    depends_on:
+      - juice-shop
+    networks:
+      - privacy-net
+    restart: unless-stopped
+
+networks:
+  privacy-net:
+    driver: bridge
