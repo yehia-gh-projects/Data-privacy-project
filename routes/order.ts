@@ -197,14 +197,20 @@ function calculateApplicableDiscount (basket: BasketModel, req: Request) {
     const couponCode = couponData[0]
     const couponDate = Number(couponData[1])
     const campaign = campaigns[couponCode as keyof typeof campaigns]
+    const today = new Date()
+    today.setUTCHours(0, 0, 0, 0)
+    const validOnDay = new Date(campaign?.validOn ?? 0)
+    validOnDay.setUTCHours(0, 0, 0, 0)
 
-    if (campaign && couponDate == campaign.validOn) { // eslint-disable-line eqeqeq
+    if (campaign && !expiredCampaignCoupons.has(couponCode) && couponDate == campaign.validOn && validOnDay.getTime() === today.getTime()) { // eslint-disable-line eqeqeq
       challengeUtils.solveIf(challenges.manipulateClockChallenge, () => { return campaign.validOn < new Date().getTime() })
       return campaign.discount
     }
   }
   return 0
 }
+
+const expiredCampaignCoupons = new Set(['WMNSDY2019', 'WMNSDY2020', 'WMNSDY2021', 'WMNSDY2022'])
 
 const campaigns = {
   WMNSDY2019: { validOn: new Date('Mar 08, 2019 00:00:00 GMT+0100').getTime(), discount: 75 },

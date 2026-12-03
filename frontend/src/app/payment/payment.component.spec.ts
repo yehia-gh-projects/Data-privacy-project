@@ -463,7 +463,7 @@ describe('PaymentComponent', () => {
 
         it('should set INVALID_COUPON error when campaign date does not match', () => {
             translateService.get.mockReturnValue(of('INVALID_COUPON_MSG'))
-            component.couponControl.setValue('WMNSDY2019')
+            component.couponControl.setValue('ORANGE2020')
             component.applyCoupon()
             expect(component.couponError).toEqual({ error: 'INVALID_COUPON_MSG' })
             expect(component.couponConfirmation).toBeUndefined()
@@ -471,7 +471,7 @@ describe('PaymentComponent', () => {
 
         it('should fall back to translation id when INVALID_COUPON translation errors out', () => {
             translateService.get.mockReturnValue(throwError('FALLBACK_ID'))
-            component.couponControl.setValue('WMNSDY2019')
+            component.couponControl.setValue('ORANGE2020')
             component.applyCoupon()
             expect(component.couponError).toEqual({ error: 'FALLBACK_ID' })
         })

@@ -14,6 +14,13 @@ import * as utils from '../lib/utils'
 export function createProductReviews () {
   return async (req: Request, res: Response) => {
     const user = security.authenticatedUsers.from(req)
+    if (!user?.data?.email) {
+      return res.status(401).json({ error: 'Unauthorized' })
+    }
+    if (req.body.author !== undefined && req.body.author !== user.data.email) {
+      return res.status(403).json({ error: 'Forbidden: cannot post review as another user' })
+    }
+    req.body.author = user.data.email
     challengeUtils.solveIf(
       challenges.forgedReviewChallenge,
       () => user?.data?.email !== req.body.author

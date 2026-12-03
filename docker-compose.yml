@@ -24,6 +24,7 @@ services:
       - MODSEC_RULE_ENGINE=On
     volumes:
       - ./waf-rules:/etc/modsecurity.d/custom-rules:ro
+      - ./waf-rules/yehia-custom-rules.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro
     depends_on:
       - juice-shop
     networks:
