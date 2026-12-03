@@ -231,6 +231,14 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
 
   /* Checks for challenges solved by retrieving a file implicitly or explicitly */
   app.use('/assets/public/images/padding', verify.accessControlChallenges())
+  /* SECURITY FIX (Retrieve Blueprint): the product blueprint (JuiceShop.stl) is unreleased IP and must not be
+     publicly downloadable. Deny direct access before the file is served or the challenge is counted. */
+  app.use('/assets/public/images/products', (req: Request, res: Response, next: NextFunction) => {
+    if (req.path.toLowerCase().endsWith('.stl')) {
+      return res.status(403).json({ error: 'Access to this file is forbidden' })
+    }
+    next()
+  })
   app.use('/assets/public/images/products', verify.accessControlChallenges())
   app.use('/assets/public/images/uploads', verify.accessControlChallenges())
   app.use('/assets/i18n', verify.accessControlChallenges())
