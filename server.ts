@@ -379,6 +379,24 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
   /** Authorization **/
   /* Checks on JWT in Authorization header */ // vuln-code-snippet hide-line
   app.use(verify.jwtChallenges()) // vuln-code-snippet hide-line
+  /* SECURITY FIX (Unsigned JWT): the pinned express-jwt 0.1.3 ignores the algorithm, so reject
+     any JWT whose header alg is not RS256 (blocks alg:none / unsigned forged tokens) before it is trusted. */
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const authHeader = req.headers.authorization ?? ''
+    const tokens = [req.cookies?.token, authHeader.replace(/^Bearer /i, '')]
+    for (const token of tokens) {
+      if (!token) continue
+      try {
+        const header = JSON.parse(Buffer.from(token.split('.')[0], 'base64').toString())
+        if (header.alg !== 'RS256') {
+          return res.status(401).json({ error: 'Invalid token algorithm' })
+        }
+      } catch {
+        return res.status(401).json({ error: 'Malformed token' })
+      }
+    }
+    next()
+  })
   app.use(security.updateAuthenticatedUsers()) // vuln-code-snippet hide-line
   /* Baskets: Unauthorized users are not allowed to access baskets */
   app.use('/rest/basket', security.isAuthorized(), security.appendUserId())
@@ -442,6 +460,14 @@ function configureApp (app: ReturnType<typeof express>, seq: typeof sequelize) {
       } else {
         res.status(400).send(res.__('Invalid email/password cannot be empty'))
       }
+    }
+    next()
+  })
+  /* SECURITY FIX (Admin Registration): a client must never set its own role.
+     Force every public registration to 'customer' before the user is created. */
+  app.post('/api/Users', (req: Request, res: Response, next: NextFunction) => {
+    if (req.body) {
+      req.body.role = 'customer'
     }
     next()
   })
