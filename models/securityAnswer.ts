@@ -11,7 +11,7 @@ import {
   type CreationOptional,
   type Sequelize
 } from 'sequelize'
-import * as security from '../lib/insecurity'
+import { hashSecurityAnswer } from '../lib/passwordReset'
 
 class SecurityAnswer extends Model<
 InferAttributes<SecurityAnswer>,
@@ -42,7 +42,7 @@ const SecurityAnswerModelInit = (sequelize: Sequelize) => {
       answer: {
         type: DataTypes.STRING,
         set (answer: string) {
-          this.setDataValue('answer', security.hmac(answer))
+          this.setDataValue('answer', hashSecurityAnswer(answer))
         }
       }
     },

@@ -77,7 +77,9 @@ export class OrderSummaryComponent implements OnInit {
       addressId: sessionStorage.getItem('addressId'),
       deliveryMethodId: sessionStorage.getItem('deliveryMethodId')
     }
-    this.basketService.checkout(Number(sessionStorage.getItem('bid')), btoa(sessionStorage.getItem('couponDetails')), orderDetails).subscribe({
+    const couponDetails = sessionStorage.getItem('couponDetails')
+    const encodedCouponData = couponDetails ? btoa(couponDetails) : undefined
+    this.basketService.checkout(Number(sessionStorage.getItem('bid')), encodedCouponData, orderDetails).subscribe({
       next: (orderConfirmationId) => {
         sessionStorage.removeItem('paymentId')
         sessionStorage.removeItem('addressId')
@@ -89,7 +91,7 @@ export class OrderSummaryComponent implements OnInit {
       },
       error: (err) => {
         console.log(err)
-        this.snackBarHelperService.open(err.error?.error.message, 'errorBar')
+        this.snackBarHelperService.open(err.error?.error?.message ?? err.error?.error, 'errorBar')
       }
     })
   }

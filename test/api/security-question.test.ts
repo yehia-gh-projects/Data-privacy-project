@@ -79,22 +79,21 @@ void describe('/rest/user/security-question', () => {
     assert.equal(res.body.question.question, 'Your eldest siblings middle name?')
   })
 
-  void it('GET security question returns nothing for an unknown email address', async () => {
+  void it('GET security question returns a consistent decoy question for an unknown email address to prevent enumeration', async () => {
     const res = await request(app)
       .get('/rest/user/security-question?email=horst@unknown-us.er')
 
     assert.equal(res.status, 200)
-    assert.deepEqual(res.body, {})
+    assert.equal(typeof res.body.question?.id, 'number')
+    assert.equal(typeof res.body.question?.question, 'string')
   })
 
-  void it('GET security question throws error for missing email address', async () => {
+  void it('GET security question returns 400 JSON error for missing email address', async () => {
     const res = await request(app)
       .get('/rest/user/security-question')
 
-    assert.equal(res.status, 500)
-    assert.ok(res.headers['content-type']?.includes('text/html'))
-    assert.ok(res.text.includes(`${config.get<string>('application.name')} (Express`))
-    assert.ok(res.text.includes('Error: WHERE parameter &quot;email&quot; has invalid &quot;undefined&quot; value'))
+    assert.equal(res.status, 400)
+    assert.deepEqual(res.body, { error: 'Email address is required.' })
   })
 
   void it('GET security question is not susceptible to SQL Injection attacks', async () => {

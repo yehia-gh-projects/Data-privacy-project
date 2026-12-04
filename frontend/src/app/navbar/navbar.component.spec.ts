@@ -334,10 +334,18 @@ describe('NavbarComponent', () => {
         expect(location.path()).toBe('/')
     })
 
-    it('should set selected a language', () => {
+    it('should set selected a language when approved', () => {
+        component.languages = [{ key: 'de', lang: 'German', shortKey: 'DE' }]
         vi.spyOn(translateService, 'use').mockImplementation((lang: any) => lang)
-        component.changeLanguage('xx')
-        expect(translateService.use).toHaveBeenCalledWith('xx')
+        component.changeLanguage('de')
+        expect(translateService.use).toHaveBeenCalledWith('de')
+    })
+
+    it('should ignore unapproved language codes in changeLanguage', () => {
+        component.languages = [{ key: 'en', lang: 'English', shortKey: 'EN' }]
+        const useSpy = vi.spyOn(translateService, 'use').mockImplementation((lang: any) => lang)
+        component.changeLanguage('tlh_AA')
+        expect(useSpy).not.toHaveBeenCalled()
     })
 
     describe('template rendering', () => {
@@ -476,8 +484,20 @@ describe('NavbarComponent', () => {
         it('should not update shortKeyLang when changeLanguage is called with unknown key', () => {
             component.languages = [...sampleLanguages]
             component.shortKeyLang = 'EN'
-            vi.spyOn(translateService, 'use').mockImplementation((lang: any) => lang)
+            const useSpy = vi.spyOn(translateService, 'use').mockImplementation((lang: any) => lang)
             component.changeLanguage('zz')
+            expect(component.shortKeyLang).toBe('EN')
+            expect(useSpy).not.toHaveBeenCalledWith('zz')
+            expect(cookieService.put).not.toHaveBeenCalled()
+        })
+
+        it('should fall back to English when stored language cookie is unapproved (e.g. tlh_AA)', () => {
+            languagesService.getLanguages.mockReturnValue(of(sampleLanguages))
+            cookieService.get.mockReturnValue('tlh_AA')
+            const useSpy = vi.spyOn(translateService, 'use').mockImplementation((lang: any) => lang)
+            component.ngOnInit()
+            expect(useSpy).not.toHaveBeenCalledWith('tlh_AA')
+            expect(useSpy).toHaveBeenCalledWith('en')
             expect(component.shortKeyLang).toBe('EN')
         })
     })

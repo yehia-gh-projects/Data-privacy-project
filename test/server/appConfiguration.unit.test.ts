@@ -30,4 +30,14 @@ void describe('appConfiguration', () => {
     assert.ok(returnedConfig.application.chatBot != null)
     assert.ok(!('llmApiUrl' in returnedConfig.application.chatBot))
   })
+
+  void it('should not expose couponCampaigns or passwordResetPolicy details', () => {
+    req = {}
+    res = { json: mock.fn() }
+
+    retrieveAppConfiguration()(req, res)
+    const returnedConfig = res.json.mock.calls[0].arguments[0].config
+    assert.ok(!('couponCampaigns' in returnedConfig.application))
+    assert.ok(!('passwordResetPolicy' in returnedConfig.application))
+  })
 })

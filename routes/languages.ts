@@ -8,11 +8,18 @@ import { readFile, readdir } from 'node:fs/promises'
 import { type Request, type Response, type NextFunction } from 'express'
 import logger from '../lib/logger'
 import * as utils from '../lib/utils'
+import { getAllowedLocales, isAllowedLocale } from '../lib/locales'
 
 export function getLanguageList () {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const languages: Array<{ key: string, lang: any, icons: string[], shortKey: string, percentage: number, gauge: string }> = []
+      const requestedLocale = req.query?.locale ?? req.query?.lang ?? req.query?.language
+      if (requestedLocale !== undefined && !isAllowedLocale(requestedLocale)) {
+        return res.status(400).json({ error: 'Unsupported or unapproved language code.' })
+      }
+
+      const allowedLocales = getAllowedLocales()
+      const languages: Array<{ key: string, lang: any, icons?: string[], shortKey?: string, percentage: number, gauge: string }> = []
 
       const enContentStr = await readFile('frontend/dist/frontend/assets/i18n/en.json', 'utf-8')
       const enContent = JSON.parse(enContentStr)
@@ -28,10 +35,17 @@ export function getLanguageList () {
       const languageFiles = await readdir('frontend/dist/frontend/assets/i18n/')
 
       const languagePromises = languageFiles.map(async (fileName) => {
+        if (!fileName.endsWith('.json')) {
+          return null
+        }
+        const key = fileName.substring(0, fileName.indexOf('.'))
+        if (key === 'en' || !allowedLocales.has(key)) {
+          return null
+        }
+
         const content = await readFile('frontend/dist/frontend/assets/i18n/' + fileName, 'utf-8')
         const fileContent = JSON.parse(content)
         const frontendPercentage = calcPercentage(fileContent, enContent)
-        const key = fileName.substring(0, fileName.indexOf('.'))
         const locale = locales.find((l) => l.key === key)
 
         let backendPercentage = 0
@@ -48,7 +62,7 @@ export function getLanguageList () {
         const percentage = Math.round(backendEnContent !== null ? (frontendPercentage + backendPercentage) / 2 : frontendPercentage)
         const gauge = (percentage > 80 ? 'full' : (percentage > 60 ? 'three-quarters' : (percentage > 40 ? 'half' : (percentage > 20 ? 'quarter' : 'empty'))))
 
-        const lang: any = {
+        return {
           key,
           lang: fileContent.LANGUAGE,
           icons: locale?.icons,
@@ -56,10 +70,6 @@ export function getLanguageList () {
           percentage,
           gauge
         }
-        if (!(fileName === 'en.json' || fileName === 'tlh_AA.json')) {
-          return lang
-        }
-        return null
       })
 
       const results = await Promise.all(languagePromises)

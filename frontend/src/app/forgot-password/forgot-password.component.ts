@@ -114,7 +114,10 @@ export class ForgotPasswordComponent {
       this.confirmation.set(await this.passwordChangedConfirmation())
       this.resetForm()
     } catch (err: any) {
-      this.error.set(err?.error)
+      const errorMessage = typeof err?.error === 'string'
+        ? err.error
+        : err?.error?.error ?? err?.error?.message ?? 'Password reset failed.'
+      this.error.set(errorMessage)
       this.confirmation.set(undefined)
       this.resetErrorForm()
     }

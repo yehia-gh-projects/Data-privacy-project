@@ -15,6 +15,12 @@ application:
   altcoinName: Juicycoin
   privacyContactEmail: donotreply@owasp-juice.shop
   customMetricsPrefix: juiceshop
+  enableExtraLanguages: false
+  passwordResetPolicy:
+    minSecurityAnswerLength: 12
+    minPasswordLength: 8
+    maxFailedAttempts: 5
+    lockoutWindowMs: 900000
   chatBot:
     name: 'Juicy the Smart Assistant'
     avatar: 'JuicyChatBot.png'

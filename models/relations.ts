@@ -6,6 +6,7 @@ import { ChallengeModel } from './challenge'
 import { ChallengeDependencyModel } from './challengeDependency'
 import { CardModel } from './card'
 import { ComplaintModel } from './complaint'
+import { CouponRedemptionModel } from './couponRedemption'
 import { FeedbackModel } from './feedback'
 import { HintModel } from './hint'
 import { ImageCaptchaModel } from './imageCaptcha'
@@ -147,6 +148,12 @@ const relationsInit = (_sequelize: Sequelize) => {
 
   ChallengeModel.hasMany(HintModel)
   HintModel.belongsTo(ChallengeModel)
+
+  CouponRedemptionModel.belongsTo(UserModel, {
+    foreignKey: {
+      name: 'UserId'
+    }
+  })
 }
 
 export { relationsInit }

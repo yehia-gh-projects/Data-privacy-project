@@ -182,11 +182,35 @@ void describe('Hidden URL', () => {
     assert.equal(res.status, 404)
   })
 
-  void it('GET Klingon translation file for "Extra Language" challenge', async () => {
+  void it('GET Klingon translation file is blocked by locale allowlist', async () => {
     const res = await request(app)
       .get('/assets/i18n/tlh_AA.json')
-    assert.equal(res.status, 200)
-    assert.ok(res.headers['content-type']?.includes('application/json'))
+    assert.equal(res.status, 400)
+    assert.deepEqual(res.body, { error: 'Unsupported or unapproved language code.' })
+  })
+
+  void it('GET case-variant, encoded, or dot-normalized translation files are blocked by locale allowlist', async () => {
+    for (const pathVariant of [
+      '/assets/i18n/TLH_AA.json',
+      '/assets/i18n/%74lh_AA.json',
+      '/%61ssets/i18n/tlh_AA.json',
+      '/assets/./i18n/tlh_AA.json',
+      '/assets/foo/../i18n/tlh_AA.json',
+      '/ASSETS/I18N/tlh_AA.json',
+      '/assets/i18n/xx_YY.json'
+    ]) {
+      const res = await request(app).get(pathVariant)
+      assert.equal(res.status, 400)
+      assert.deepEqual(res.body, { error: 'Unsupported or unapproved language code.' })
+    }
+  })
+
+  void it('GET official supported translation files succeeds', async () => {
+    for (const validPath of ['/assets/i18n/en.json', '/assets/i18n/de_DE.json']) {
+      const res = await request(app).get(validPath)
+      assert.equal(res.status, 200)
+      assert.ok(res.headers['content-type']?.includes('application/json'))
+    }
   })
 
   void it('GET blueprint file for "Retrieve Blueprint" challenge', async () => {

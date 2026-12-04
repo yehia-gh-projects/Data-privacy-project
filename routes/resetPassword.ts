@@ -3,84 +3,92 @@
  * SPDX-License-Identifier: MIT
  */
 
-import config from 'config'
 import { type Request, type Response, type NextFunction } from 'express'
 
-import type { Memory as MemoryConfig } from '../lib/config.schema'
 import { SecurityAnswerModel } from '../models/securityAnswer'
-import * as challengeUtils from '../lib/challengeUtils'
-import { challenges, users } from '../data/datacache'
 import * as security from '../lib/insecurity'
 import { UserModel } from '../models/user'
+import {
+  clearResetAttempts,
+  invalidateUserSessions,
+  isResetRateLimited,
+  isStrongSecurityAnswer,
+  recordFailedResetAttempt,
+  validateNewPassword,
+  verifySecurityAnswerHash
+} from '../lib/passwordReset'
 
 export function resetPassword () {
-  return async ({ body, connection }: Request, res: Response, next: NextFunction) => {
-    const email = body.email
-    const answer = body.answer
-    const newPassword = body.new
-    const repeatPassword = body.repeat
-    if (!email || !answer) {
-      next(new Error('Blocked illegal activity by ' + connection.remoteAddress))
+  return async (req: Request, res: Response, next: NextFunction) => {
+    const { email, answer, new: newPassword, repeat: repeatPassword } = req.body ?? {}
+    if (typeof email !== 'string' || typeof answer !== 'string' || email.trim() === '' || answer.trim() === '') {
+      res.status(400).json({ error: 'Email and security answer are required.' })
       return
     }
-    if (!newPassword || newPassword === 'undefined') {
-      res.status(401).send(res.__('Password cannot be empty.'))
+    if (typeof newPassword !== 'string' || !newPassword || newPassword === 'undefined') {
+      res.status(400).json({ error: res.__('Password cannot be empty.') })
       return
     }
     if (newPassword !== repeatPassword) {
-      res.status(401).send(res.__('New and repeated password do not match.'))
+      res.status(400).json({ error: res.__('New and repeated password do not match.') })
       return
     }
+
+    const passwordError = validateNewPassword(newPassword, email)
+    if (passwordError) {
+      res.status(400).json({ error: passwordError })
+      return
+    }
+
+    const normalizedEmail = email.trim().toLowerCase()
+    const clientIp = req.ip ?? req.socket?.remoteAddress
+
+    if (isResetRateLimited(normalizedEmail, clientIp)) {
+      res.status(429).json({ error: 'Too many password reset attempts. Please try again later.' })
+      return
+    }
+
     try {
       const data = await SecurityAnswerModel.findOne({
         include: [{
           model: UserModel,
-          where: { email }
+          where: { email: email.trim() }
         }]
       })
-      if ((data != null) && security.hmac(answer) === data.answer) {
-        const user = await UserModel.findByPk(data.UserId)
-        if (user) {
-          const updatedUser = await user.update({ password: newPassword })
-          verifySecurityAnswerChallenges(updatedUser, answer)
-          res.json({ user: updatedUser })
-        }
-      } else {
-        res.status(401).send(res.__('Wrong answer to security question.'))
+
+      const answerMatches = verifySecurityAnswerHash(answer, data?.answer)
+      const answerAllowed = answerMatches && isStrongSecurityAnswer(answer)
+
+      if (data == null || !answerAllowed) {
+        recordFailedResetAttempt(normalizedEmail, clientIp)
+        res.status(401).json({ error: 'Password reset verification failed.' })
+        return
       }
+
+      const user = await UserModel.findByPk(data.UserId)
+      if (!user) {
+        recordFailedResetAttempt(normalizedEmail, clientIp)
+        res.status(401).json({ error: 'Password reset verification failed.' })
+        return
+      }
+
+      if (security.hash(newPassword) === user.password) {
+        res.status(422).json({ error: 'New password must differ from current password.' })
+        return
+      }
+
+      const updatedUser = await user.update({ password: newPassword })
+      clearResetAttempts(normalizedEmail, clientIp)
+      invalidateUserSessions(updatedUser.id)
+      res.json({
+        status: 'success',
+        user: {
+          id: updatedUser.id,
+          email: updatedUser.email
+        }
+      })
     } catch (error) {
       next(error)
     }
   }
-}
-
-function verifySecurityAnswerChallenges (user: UserModel, answer: string) {
-  challengeUtils.solveIf(challenges.resetPasswordJimChallenge, () => { return user.id === users.jim.id && answer === 'Samuel' })
-  challengeUtils.solveIf(challenges.resetPasswordBenderChallenge, () => { return user.id === users.bender.id && answer === 'Stop\'n\'Drop' })
-  challengeUtils.solveIf(challenges.resetPasswordBjoernChallenge, () => { return user.id === users.bjoern.id && answer === 'West-2082' })
-  challengeUtils.solveIf(challenges.resetPasswordMortyChallenge, () => { return user.id === users.morty.id && answer === '5N0wb41L' })
-  challengeUtils.solveIf(challenges.resetPasswordBjoernOwaspChallenge, () => { return user.id === users.bjoernOwasp.id && answer === 'Zaya' })
-  challengeUtils.solveIf(challenges.resetPasswordUvoginChallenge, () => { return user.id === users.uvogin.id && answer === 'Silence of the Lambs' })
-  challengeUtils.solveIf(challenges.geoStalkingMetaChallenge, () => {
-    const securityAnswer = ((() => {
-      const memories = config.get<MemoryConfig[]>('memories')
-      for (let i = 0; i < memories.length; i++) {
-        if (memories[i].geoStalkingMetaSecurityAnswer) {
-          return memories[i].geoStalkingMetaSecurityAnswer
-        }
-      }
-    })())
-    return user.id === users.john.id && answer === securityAnswer
-  })
-  challengeUtils.solveIf(challenges.geoStalkingVisualChallenge, () => {
-    const securityAnswer = ((() => {
-      const memories = config.get<MemoryConfig[]>('memories')
-      for (let i = 0; i < memories.length; i++) {
-        if (memories[i].geoStalkingVisualSecurityAnswer) {
-          return memories[i].geoStalkingVisualSecurityAnswer
-        }
-      }
-    })())
-    return user.id === users.emma.id && answer === securityAnswer
-  })
 }

@@ -204,15 +204,17 @@ export class NavbarComponent implements OnInit {
   }
 
   checkLanguage () {
-    if (this.cookieService.get('language')) {
-      const langKey = this.cookieService.get('language')
-      this.translate.use(langKey)
-      this.selectedLanguage = this.languages.find((y: { key: string }) => y.key === langKey)
-      this.shortKeyLang = this.languages.find((y: { key: string }) => y.key === langKey).shortKey
+    const langKey = this.cookieService.get('language')
+    const matchedLanguage = langKey ? this.languages.find((y: { key: string }) => y.key === langKey) : undefined
+    if (matchedLanguage) {
+      this.translate.use(matchedLanguage.key)
+      this.selectedLanguage = matchedLanguage
+      this.shortKeyLang = matchedLanguage.shortKey
     } else {
       this.changeLanguage('en')
-      this.selectedLanguage = this.languages.find((y: { key: string }) => y.key === 'en')
-      this.shortKeyLang = this.languages.find((y: { key: string }) => y.key === 'en').shortKey
+      const fallbackLanguage = this.languages.find((y: { key: string }) => y.key === 'en')
+      this.selectedLanguage = fallbackLanguage
+      this.shortKeyLang = fallbackLanguage?.shortKey
     }
   }
 
@@ -250,22 +252,23 @@ export class NavbarComponent implements OnInit {
   }
 
   changeLanguage (langKey: string) {
-    this.translate.use(langKey)
+    const language = this.languages.find((y: { key: string }) => y.key === langKey)
+    if (!language) {
+      return
+    }
+    this.translate.use(language.key)
     const expires = new Date()
     expires.setFullYear(expires.getFullYear() + 1)
-    this.cookieService.put('language', langKey, { expires })
-    if (this.languages.find((y: { key: string }) => y.key === langKey)) {
-      const language = this.languages.find((y: { key: string }) => y.key === langKey)
-      this.shortKeyLang = language.shortKey
+    this.cookieService.put('language', language.key, { expires })
+    this.shortKeyLang = language.shortKey
 
-      const snackBarRef = this.snackBar.open(`Language has been changed to ${language.lang}`, 'Force page reload', {
-        duration: 5000,
-        panelClass: ['mat-body']
-      })
-      snackBarRef.onAction().subscribe(() => {
-        this.windowRefService.nativeWindow.location.reload()
-      })
-    }
+    const snackBarRef = this.snackBar.open(`Language has been changed to ${language.lang}`, 'Force page reload', {
+      duration: 5000,
+      panelClass: ['mat-body']
+    })
+    snackBarRef.onAction().subscribe(() => {
+      this.windowRefService.nativeWindow.location.reload()
+    })
   }
 
   getScoreBoardStatus () {

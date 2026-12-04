@@ -8,9 +8,11 @@ import assert from 'node:assert/strict'
 import { placeOrder } from '../../routes/order'
 import { BasketModel } from '../../models/basket'
 import { BasketItemModel } from '../../models/basketitem'
+import { CouponRedemptionModel } from '../../models/couponRedemption'
 import { QuantityModel } from '../../models/quantity'
 import { WalletModel } from '../../models/wallet'
 import { DeliveryModel } from '../../models/delivery'
+import config from 'config'
 import * as db from '../../data/mongodb'
 import * as security from '../../lib/insecurity'
 
@@ -226,7 +228,7 @@ void describe('order', () => {
     assert.equal(err, error)
   })
 
-  void it('should handle base64 coupon data in calculateApplicableDiscount', async () => {
+  void it('should reject expired base64 campaign coupon data with 422 even when validOn matches', async () => {
     const validOn = new Date('Mar 08, 2019 00:00:00 GMT+0100').getTime()
     const couponData = Buffer.from(`WMNSDY2019-${validOn}`).toString('base64')
     req.body.couponData = couponData
@@ -238,19 +240,90 @@ void describe('order', () => {
       coupon: null
     }
     mock.method(BasketModel, 'findOne', async () => basket)
-    mock.method(security.authenticatedUsers, 'from', () => ({ data: { email: 'test@juice-sh.op' } }))
-    mock.method(db.ordersCollection, 'insert', async () => {})
-    mock.method(BasketItemModel, 'destroy', async () => {})
-    mock.method(WalletModel, 'increment', async () => {})
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
+    const insertMock = mock.method(db.ordersCollection, 'insert', async () => {})
 
-    const p = new Promise((resolve) => {
-      res.json = (data: any) => { resolve(data) }
+    let jsonBody: any
+    const p = new Promise<void>((resolve) => {
+      res.json = mock.fn((data: any) => {
+        jsonBody = data
+        resolve()
+      })
     })
 
     placeOrder()(req, res, next)
     await p
 
-    assert.ok(true)
+    assert.equal(res.status.mock.calls[0].arguments[0], 422)
+    assert.deepEqual(jsonBody, { error: 'Coupon code is invalid or expired.' })
+    assert.equal(insertMock.mock.calls.length, 0)
+  })
+
+  void it('should accept an active configured campaign coupon and record single-use redemption', async () => {
+    const now = Date.now()
+    mock.method(config, 'has', (key: string) => key === 'application.couponCampaigns')
+    mock.method(config, 'get', (key: string) => {
+      if (key === 'application.couponCampaigns') {
+        return [{
+          code: 'ACTIVE2026',
+          validFrom: new Date(now - 60_000).toISOString(),
+          validUntil: new Date(now + 60_000).toISOString(),
+          discount: 25,
+          singleUsePerUser: true,
+          active: true
+        }]
+      }
+      return 'OWASP Juice Shop'
+    })
+    mock.method(CouponRedemptionModel, 'findOne', async () => null)
+    const createRedemptionMock = mock.method(CouponRedemptionModel, 'create', async () => ({}))
+    req.body.couponData = Buffer.from('ACTIVE2026-0').toString('base64')
+
+    const basket = {
+      id: 1,
+      UserId: 1,
+      Products: [],
+      update: mock.fn(async () => {}),
+      coupon: null
+    }
+    mock.method(BasketModel, 'findOne', async () => basket)
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
+    mock.method(db.ordersCollection, 'insert', async () => {})
+    mock.method(BasketItemModel, 'destroy', async () => {})
+
+    const p = new Promise<any>((resolve) => {
+      res.json = (data: any) => { resolve(data) }
+    })
+
+    placeOrder()(req, res, next)
+    const responseBody = await p
+
+    assert.ok(responseBody.orderConfirmation)
+    assert.equal(createRedemptionMock.mock.calls.length, 1)
+  })
+
+  void it('should allow normal checkout when legacy null couponData (bnVsbA==) is sent', async () => {
+    req.body.couponData = 'bnVsbA=='
+
+    const basket = {
+      id: 1,
+      Products: [],
+      update: mock.fn(async () => {}),
+      coupon: null
+    }
+    mock.method(BasketModel, 'findOne', async () => basket)
+    mock.method(security.authenticatedUsers, 'from', () => ({ data: { id: 1, email: 'test@juice-sh.op' } }))
+    mock.method(db.ordersCollection, 'insert', async () => {})
+    mock.method(BasketItemModel, 'destroy', async () => {})
+
+    const p = new Promise<any>((resolve) => {
+      res.json = (data: any) => { resolve(data) }
+    })
+
+    placeOrder()(req, res, next)
+    const responseBody = await p
+
+    assert.ok(responseBody.orderConfirmation)
   })
 
   void it('should call next with error if wallet balance is insufficient', async () => {

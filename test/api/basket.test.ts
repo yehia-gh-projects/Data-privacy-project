@@ -166,7 +166,7 @@ void describe('/rest/basket/:id/checkout', () => {
     assert.ok(res.body.orderConfirmation !== undefined)
   })
 
-  void it('POST placing an order applies campaign discount and delivery method for deluxe user', async () => {
+  void it('POST placing an order rejects expired campaign coupon even with matching validOn timestamp', async () => {
     const { token } = await login(app, {
       email: 'ciso@' + config.get<string>('application.domain'),
       password: 'mDLx?94T~1CfVfZMzw@sJ9f?s3L6lbMqE70FfI8^54jbNikY5fymx7c!YbJb'
@@ -188,8 +188,59 @@ void describe('/rest/basket/:id/checkout', () => {
         }
       })
 
-    assert.equal(res.status, 200)
-    assert.ok(res.body.orderConfirmation !== undefined)
+    assert.equal(res.status, 422)
+    assert.deepEqual(res.body, { error: 'Coupon code is invalid or expired.' })
+  })
+
+  void it('POST placing an order applies active campaign discount once and rejects reuse', async (t) => {
+    const { token } = await login(app, {
+      email: 'ciso@' + config.get<string>('application.domain'),
+      password: 'mDLx?94T~1CfVfZMzw@sJ9f?s3L6lbMqE70FfI8^54jbNikY5fymx7c!YbJb'
+    })
+    const deluxeAuthHeader = { Authorization: 'Bearer ' + token, 'content-type': 'application/json' }
+    const now = Date.now()
+    const origHas = config.has.bind(config)
+    const origGet = config.get.bind(config)
+    t.mock.method(config, 'has', (key: string) => key === 'application.couponCampaigns' || origHas(key))
+    t.mock.method(config, 'get', (key: string) => {
+      if (key === 'application.couponCampaigns') {
+        return [{
+          code: 'DEMOACTIVE',
+          validFrom: new Date(now - 60_000).toISOString(),
+          validUntil: new Date(now + 60_000).toISOString(),
+          discount: 20,
+          singleUsePerUser: true,
+          active: true
+        }]
+      }
+      return origGet(key)
+    })
+
+    const applyRes = await request(app)
+      .put('/rest/basket/5/coupon/DEMOACTIVE')
+      .set(deluxeAuthHeader)
+    assert.equal(applyRes.status, 200)
+    assert.equal(applyRes.body.discount, 20)
+
+    const firstCheckout = await request(app)
+      .post('/rest/basket/5/checkout')
+      .set(deluxeAuthHeader)
+      .send({
+        UserId: 16,
+        orderDetails: {
+          paymentId: 'card',
+          addressId: 1,
+          deliveryMethodId: 1
+        }
+      })
+    assert.equal(firstCheckout.status, 200)
+    assert.ok(firstCheckout.body.orderConfirmation !== undefined)
+
+    const reuseRes = await request(app)
+      .put('/rest/basket/5/coupon/DEMOACTIVE')
+      .set(deluxeAuthHeader)
+    assert.equal(reuseRes.status, 422)
+    assert.deepEqual(reuseRes.body, { error: 'Coupon code has already been redeemed.' })
   })
 
   void it('POST placing an order charges the wallet when the balance is sufficient', async () => {
@@ -320,6 +371,14 @@ void describe('/rest/basket/:id/coupon/:coupon', () => {
       .put('/rest/basket/1/coupon/' + encodeURIComponent(outdatedCoupon))
       .set(authHeader)
     assert.equal(res.status, 404)
+  })
+
+  void it('PUT apply expired campaign coupon is rejected with 422', async () => {
+    const res = await request(app)
+      .put('/rest/basket/1/coupon/WMNSDY2019')
+      .set(authHeader)
+    assert.equal(res.status, 422)
+    assert.deepEqual(res.body, { error: 'Coupon code is invalid or expired.' })
   })
 
   void it('PUT apply valid coupon to non-existing basket throws error', async () => {

@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: MIT
  */
 
-import { describe, it, before } from 'node:test'
+import { describe, it, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import request from 'supertest'
 import type { Express } from 'express'
 import config from 'config'
 import { createTestApp } from './helpers/setup'
 import { login } from './helpers/auth'
+import { resetAttemptStore } from '../../lib/passwordReset'
 
 let app: Express
 
@@ -104,159 +105,215 @@ void describe('/rest/user/change-password', () => {
 })
 
 void describe('/rest/user/reset-password', () => {
-  void it('POST password reset for Jim with correct answer to his security question', async () => {
+  beforeEach(() => {
+    resetAttemptStore()
+  })
+
+  void it('POST password reset blocks OSINT-compromised answer for Uvogin (4★) and preserves account password', async () => {
+    const domain = config.get<string>('application.domain')
     const res = await request(app)
       .post('/rest/user/reset-password')
       .set({ 'content-type': 'application/json' })
       .send({
-        email: 'jim@' + config.get<string>('application.domain'),
-        answer: 'Samuel',
-        new: 'ncc-1701',
-        repeat: 'ncc-1701'
+        email: 'uvogin@' + domain,
+        answer: 'Silence of the Lambs',
+        new: 'HijackedPass#2026',
+        repeat: 'HijackedPass#2026'
       })
 
-    assert.equal(res.status, 200)
+    assert.equal(res.status, 401)
+    assert.deepEqual(res.body, { error: 'Password reset verification failed.' })
+
+    const loginRes = await request(app)
+      .post('/rest/user/login')
+      .set({ 'content-type': 'application/json' })
+      .send({
+        email: 'uvogin@' + domain,
+        password: 'muda-muda > ora-ora'
+      })
+    assert.equal(loginRes.status, 200)
   })
 
-  void it('POST password reset for Bender with correct answer to his security question', async () => {
+  void it('POST password reset blocks weak seeded security answers (Bender, Jim, Bjoern, Morty)', async () => {
+    const domain = config.get<string>('application.domain')
+    const weakCases = [
+      { email: 'bender@' + domain, answer: "Stop'n'Drop" },
+      { email: 'jim@' + domain, answer: 'Samuel' },
+      { email: 'bjoern@' + domain, answer: 'West-2082' },
+      { email: 'bjoern@owasp.org', answer: 'Zaya' },
+      { email: 'morty@' + domain, answer: '5N0wb41L' }
+    ]
+
+    for (const testCase of weakCases) {
+      const res = await request(app)
+        .post('/rest/user/reset-password')
+        .set({ 'content-type': 'application/json' })
+        .send({
+          email: testCase.email,
+          answer: testCase.answer,
+          new: 'AttemptedPass#2026',
+          repeat: 'AttemptedPass#2026'
+        })
+      assert.equal(res.status, 401)
+      assert.deepEqual(res.body, { error: 'Password reset verification failed.' })
+    }
+  })
+
+  void it('POST password reset succeeds for valid user with strong security answer, sanitizes response, and invalidates old session', async () => {
+    const domain = config.get<string>('application.domain')
+    const { token: priorToken } = await login(app, {
+      email: 'ciso@' + domain,
+      password: 'mDLx?94T~1CfVfZMzw@sJ9f?s3L6lbMqE70FfI8^54jbNikY5fymx7c!YbJb'
+    })
+
     const res = await request(app)
       .post('/rest/user/reset-password')
       .set({ 'content-type': 'application/json' })
       .send({
-        email: 'bender@' + config.get<string>('application.domain'),
-        answer: 'Stop\'n\'Drop',
-        new: 'OhG0dPlease1nsertLiquor!',
-        repeat: 'OhG0dPlease1nsertLiquor!'
+        email: 'ciso@' + domain,
+        answer: 'Brd?j8sEMziOvvBf§Be?jFZ77H?hgm',
+        new: 'NewStrongCiso#2026',
+        repeat: 'NewStrongCiso#2026'
       })
 
     assert.equal(res.status, 200)
+    assert.equal(res.body.status, 'success')
+    assert.equal(res.body.user.email, 'ciso@' + domain)
+    assert.equal(res.body.user.password, undefined)
+    assert.equal(res.body.user.totpSecret, undefined)
+
+    const whoamiOld = await request(app)
+      .get('/rest/user/whoami')
+      .set({ Authorization: 'Bearer ' + priorToken })
+    assert.deepEqual(whoamiOld.body, { user: {} })
+
+    const { token: newToken } = await login(app, {
+      email: 'ciso@' + domain,
+      password: 'NewStrongCiso#2026'
+    })
+    assert.ok(newToken.length > 0)
   })
 
-  void it('POST password reset for Bjoern\u00b4s internal account with correct answer to his security question', async () => {
+  void it('POST password reset enforces per-account lockout after 5 failed attempts even with X-Forwarded-For spoofing', async () => {
+    const email = 'accountant@' + config.get<string>('application.domain')
+    for (let i = 0; i < 5; i++) {
+      const attempt = await request(app)
+        .post('/rest/user/reset-password')
+        .set({ 'content-type': 'application/json', 'X-Forwarded-For': `198.51.100.${i + 1}` })
+        .send({
+          email,
+          answer: 'WrongGuess#123456',
+          new: 'ValidNewPass#2026',
+          repeat: 'ValidNewPass#2026'
+        })
+      assert.equal(attempt.status, 401)
+    }
+
+    const locked = await request(app)
+      .post('/rest/user/reset-password')
+      .set({ 'content-type': 'application/json', 'X-Forwarded-For': '203.0.113.250' })
+      .send({
+        email,
+        answer: 'sdAffsdfrefrbgreq3423',
+        new: 'ValidNewPass#2026',
+        repeat: 'ValidNewPass#2026'
+      })
+    assert.equal(locked.status, 429)
+    assert.deepEqual(locked.body, { error: 'Too many password reset attempts. Please try again later.' })
+  })
+
+  void it('POST password reset with wrong answer to security question returns generic 401', async () => {
     const res = await request(app)
       .post('/rest/user/reset-password')
       .set({ 'content-type': 'application/json' })
       .send({
         email: 'bjoern@' + config.get<string>('application.domain'),
-        answer: 'West-2082',
-        new: 'monkey summer birthday are all bad passwords but work just fine in a long passphrase',
-        repeat: 'monkey summer birthday are all bad passwords but work just fine in a long passphrase'
+        answer: 'WrongAnswer#2026',
+        new: 'ValidNewPass#2026',
+        repeat: 'ValidNewPass#2026'
       })
 
-    assert.equal(res.status, 200)
+    assert.equal(res.status, 401)
+    assert.deepEqual(res.body, { error: 'Password reset verification failed.' })
   })
 
-  void it('POST password reset for Bjoern\u00b4s OWASP account with correct answer to his security question', async () => {
+  void it('POST password reset without any data returns 400', async () => {
     const res = await request(app)
       .post('/rest/user/reset-password')
-      .set({ 'content-type': 'application/json' })
-      .send({
-        email: 'bjoern@owasp.org',
-        answer: 'Zaya',
-        new: 'kitten lesser pooch karate buffoon indoors',
-        repeat: 'kitten lesser pooch karate buffoon indoors'
-      })
 
-    assert.equal(res.status, 200)
+    assert.equal(res.status, 400)
+    assert.deepEqual(res.body, { error: 'Email and security answer are required.' })
   })
 
-  void it('POST password reset for Morty with correct answer to his security question', async () => {
-    const res = await request(app)
-      .post('/rest/user/reset-password')
-      .set({ 'content-type': 'application/json' })
-      .send({
-        email: 'morty@' + config.get<string>('application.domain'),
-        answer: '5N0wb41L',
-        new: 'iBurri3dMySe1fInTheB4ckyard!',
-        repeat: 'iBurri3dMySe1fInTheB4ckyard!'
-      })
-
-    assert.equal(res.status, 200)
-  })
-
-  void it('POST password reset with wrong answer to security question', async () => {
+  void it('POST password reset without new password throws a 400 error', async () => {
     const res = await request(app)
       .post('/rest/user/reset-password')
       .set({ 'content-type': 'application/json' })
       .send({
         email: 'bjoern@' + config.get<string>('application.domain'),
-        answer: '25436',
+        answer: 'SomeLongAnswer#2026',
+        repeat: 'ValidNewPass#2026'
+      })
+
+    assert.equal(res.status, 400)
+    assert.deepEqual(res.body, { error: 'Password cannot be empty.' })
+  })
+
+  void it('POST password reset with mismatching passwords throws a 400 error', async () => {
+    const res = await request(app)
+      .post('/rest/user/reset-password')
+      .set({ 'content-type': 'application/json' })
+      .send({
+        email: 'bjoern@' + config.get<string>('application.domain'),
+        answer: 'SomeLongAnswer#2026',
+        new: 'ValidNewPass#2026',
+        repeat: 'DifferentPass#2026'
+      })
+
+    assert.equal(res.status, 400)
+    assert.deepEqual(res.body, { error: 'New and repeated password do not match.' })
+  })
+
+  void it('POST password reset rejects weak new passwords with 400', async () => {
+    const res = await request(app)
+      .post('/rest/user/reset-password')
+      .set({ 'content-type': 'application/json' })
+      .send({
+        email: 'ciso@' + config.get<string>('application.domain'),
+        answer: 'Brd?j8sEMziOvvBf§Be?jFZ77H?hgm',
         new: '12345',
         repeat: '12345'
       })
 
-    assert.equal(res.status, 401)
-    assert.ok(res.text.includes('Wrong answer to security question.'))
+    assert.equal(res.status, 400)
+    assert.match(res.body.error, /at least 8 characters/)
   })
 
-  void it('POST password reset without any data is blocked', async () => {
+  void it('POST password reset with no email address returns 400', async () => {
     const res = await request(app)
       .post('/rest/user/reset-password')
+      .set({ 'content-type': 'application/json' })
+      .send({
+        answer: 'SomeLongAnswer#2026',
+        new: 'ValidNewPass#2026',
+        repeat: 'ValidNewPass#2026'
+      })
 
-    assert.equal(res.status, 500)
-    assert.ok(res.headers['content-type']?.includes('text/html'))
-    assert.ok(res.text.includes('<h1>' + config.get<string>('application.name') + ' (Express'))
-    assert.ok(res.text.includes('Error: Blocked illegal activity'))
+    assert.equal(res.status, 400)
+    assert.deepEqual(res.body, { error: 'Email and security answer are required.' })
   })
 
-  void it('POST password reset without new password throws a 401 error', async () => {
+  void it('POST password reset with no answer to the security question returns 400', async () => {
     const res = await request(app)
       .post('/rest/user/reset-password')
       .set({ 'content-type': 'application/json' })
       .send({
         email: 'bjoern@' + config.get<string>('application.domain'),
-        answer: 'W-2082',
-        repeat: '12345'
+        new: 'ValidNewPass#2026',
+        repeat: 'ValidNewPass#2026'
       })
 
-    assert.equal(res.status, 401)
-    assert.ok(res.text.includes('Password cannot be empty.'))
-  })
-
-  void it('POST password reset with mismatching passwords throws a 401 error', async () => {
-    const res = await request(app)
-      .post('/rest/user/reset-password')
-      .set({ 'content-type': 'application/json' })
-      .send({
-        email: 'bjoern@' + config.get<string>('application.domain'),
-        answer: 'W-2082',
-        new: '12345',
-        repeat: '1234_'
-      })
-
-    assert.equal(res.status, 401)
-    assert.ok(res.text.includes('New and repeated password do not match.'))
-  })
-
-  void it('POST password reset with no email address throws a 412 error', async () => {
-    const res = await request(app)
-      .post('/rest/user/reset-password')
-      .set({ 'content-type': 'application/json' })
-      .send({
-        answer: 'W-2082',
-        new: 'abcdef',
-        repeat: 'abcdef'
-      })
-
-    assert.equal(res.status, 500)
-    assert.ok(res.headers['content-type']?.includes('text/html'))
-    assert.ok(res.text.includes('<h1>' + config.get<string>('application.name') + ' (Express'))
-    assert.ok(res.text.includes('Error: Blocked illegal activity'))
-  })
-
-  void it('POST password reset with no answer to the security question throws a 412 error', async () => {
-    const res = await request(app)
-      .post('/rest/user/reset-password')
-      .set({ 'content-type': 'application/json' })
-      .send({
-        email: 'bjoern@' + config.get<string>('application.domain'),
-        new: 'abcdef',
-        repeat: 'abcdef'
-      })
-
-    assert.equal(res.status, 500)
-    assert.ok(res.headers['content-type']?.includes('text/html'))
-    assert.ok(res.text.includes('<h1>' + config.get<string>('application.name') + ' (Express'))
-    assert.ok(res.text.includes('Error: Blocked illegal activity'))
+    assert.equal(res.status, 400)
+    assert.deepEqual(res.body, { error: 'Email and security answer are required.' })
   })
 })

@@ -443,37 +443,21 @@ describe('PaymentComponent', () => {
     })
 
     describe('campaign coupon handling', () => {
-        afterEach(() => {
-            vi.useRealTimers()
-        })
-
-        it('should apply discount when campaign code matches validOn date', () => {
-            // Compute the clientDate value as the component does, then inject it into a custom campaign entry,
-            // so the test is timezone-independent.
-            const today = new Date()
-            const offsetTimeZone = (today.getTimezoneOffset() + 60) * 60 * 1000
-            today.setHours(0, 0, 0, 0)
-            const expectedClientDate = today.getTime() - offsetTimeZone
-            ;(component as any).campaigns = { TESTCAMPAIGN: { validOn: expectedClientDate, discount: 50 } }
+        it('should delegate campaign coupon validation to the server and show discount when accepted', () => {
+            basketService.applyCoupon.mockReturnValue(of(50))
             translateService.get.mockReturnValue(of('DISCOUNT_APPLIED'))
-            component.couponControl.setValue('TESTCAMPAIGN')
+            component.couponControl.setValue('ACTIVE2026')
             component.applyCoupon()
+            expect(basketService.applyCoupon).toHaveBeenCalled()
             expect(component.couponConfirmation).toBe('DISCOUNT_APPLIED')
         })
 
-        it('should set INVALID_COUPON error when campaign date does not match', () => {
-            translateService.get.mockReturnValue(of('INVALID_COUPON_MSG'))
+        it('should display server error message when expired campaign coupon is rejected', () => {
+            basketService.applyCoupon.mockReturnValue(throwError(() => ({ error: { error: 'Coupon code is invalid or expired.' } })))
             component.couponControl.setValue('WMNSDY2019')
             component.applyCoupon()
-            expect(component.couponError).toEqual({ error: 'INVALID_COUPON_MSG' })
+            expect(component.couponError).toEqual({ error: 'Coupon code is invalid or expired.' })
             expect(component.couponConfirmation).toBeUndefined()
-        })
-
-        it('should fall back to translation id when INVALID_COUPON translation errors out', () => {
-            translateService.get.mockReturnValue(throwError('FALLBACK_ID'))
-            component.couponControl.setValue('WMNSDY2019')
-            component.applyCoupon()
-            expect(component.couponError).toEqual({ error: 'FALLBACK_ID' })
         })
 
         it('should fall back to translation id when DISCOUNT_APPLIED translation errors out', () => {

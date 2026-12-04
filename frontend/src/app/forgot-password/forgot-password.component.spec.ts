@@ -240,6 +240,14 @@ describe('ForgotPasswordComponent', () => {
         expect(fixture.nativeElement.querySelector('.confirmation')).toBeNull()
     })
 
+    it('should extract JSON error messages returned by the hardened reset endpoint', async () => {
+        component.securityQuestion.set('What is your favorite test tool?')
+        setModel({ email: 'user@test.test', securityQuestion: 'Answer', password: 'password', repeatPassword: 'password' })
+        userService.resetPassword.mockReturnValue(throwError(() => ({ error: { error: 'Password reset verification failed.' } })))
+        await submitForm()
+        expect(component.error()).toBe('Password reset verification failed.')
+    })
+
     it('should look up the security question when an email address is entered', () => {
         vi.useFakeTimers()
         securityQuestionService.findBy.mockReturnValue(of({ question: 'What is your favorite test tool?' }))

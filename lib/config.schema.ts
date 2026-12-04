@@ -70,6 +70,22 @@ const GoogleOauthSchema = z.object({
   authorizedRedirects: z.array(z.object({ uri: z.string(), proxy: z.string().optional() }))
 })
 
+export const CouponCampaignSchema = z.object({
+  code: z.string().min(1),
+  validFrom: z.string().refine((val) => !Number.isNaN(Date.parse(val)), { message: 'Must be a valid ISO-8601 date string' }),
+  validUntil: z.string().refine((val) => !Number.isNaN(Date.parse(val)), { message: 'Must be a valid ISO-8601 date string' }),
+  discount: z.number().min(1).max(100),
+  singleUsePerUser: z.boolean().optional(),
+  active: z.boolean().optional()
+})
+
+export const PasswordResetPolicySchema = z.object({
+  minSecurityAnswerLength: z.number().int().min(8).optional(),
+  minPasswordLength: z.number().int().min(8).optional(),
+  maxFailedAttempts: z.number().int().min(1).optional(),
+  lockoutWindowMs: z.number().int().min(1000).optional()
+})
+
 // -- Section schemas --
 
 export const ServerSchema = z.object({
@@ -99,7 +115,10 @@ export const ApplicationSchema = z.object({
   securityTxt: SecurityTxtSchema,
   promotion: PromotionSchema,
   easterEggPlanet: EasterEggPlanetSchema,
-  googleOauth: GoogleOauthSchema
+  googleOauth: GoogleOauthSchema,
+  enableExtraLanguages: z.boolean().optional(),
+  couponCampaigns: z.array(CouponCampaignSchema).optional(),
+  passwordResetPolicy: PasswordResetPolicySchema.optional()
 })
 
 export const ChallengesSchema = z.object({
@@ -218,7 +237,9 @@ export const ValidationSchema = z.preprocess(dropNulls, z.object({
     securityTxt: SecurityTxtSchema.partial().optional(),
     promotion: PromotionSchema.partial().optional(),
     easterEggPlanet: EasterEggPlanetSchema.partial().optional(),
-    googleOauth: GoogleOauthSchema.partial().optional()
+    googleOauth: GoogleOauthSchema.partial().optional(),
+    couponCampaigns: z.array(CouponCampaignSchema).optional(),
+    passwordResetPolicy: PasswordResetPolicySchema.optional()
   }).optional(),
   challenges: ChallengesSchema.partial().optional(),
   hackingInstructor: HackingInstructorSchema.partial().optional(),

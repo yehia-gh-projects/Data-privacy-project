@@ -11,6 +11,7 @@ import { CardModelInit } from './card'
 import { ChallengeModelInit } from './challenge'
 import { ChallengeDependencyModelInit } from './challengeDependency'
 import { ComplaintModelInit } from './complaint'
+import { CouponRedemptionModelInit } from './couponRedemption'
 import { DeliveryModelInit } from './delivery'
 import { FeedbackModelInit } from './feedback'
 import { HintModelInit } from './hint'
@@ -52,6 +53,7 @@ function initModels (seq: Sequelize) {
   ChallengeModelInit(seq)
   ChallengeDependencyModelInit(seq)
   ComplaintModelInit(seq)
+  CouponRedemptionModelInit(seq)
   DeliveryModelInit(seq)
   FeedbackModelInit(seq)
   HintModelInit(seq)

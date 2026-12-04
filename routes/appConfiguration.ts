@@ -12,6 +12,12 @@ export function retrieveAppConfiguration () {
     if (safeConfig.application?.chatBot) {
       delete safeConfig.application.chatBot.llmApiUrl
     }
+    if (safeConfig.application?.couponCampaigns) {
+      delete safeConfig.application.couponCampaigns
+    }
+    if (safeConfig.application?.passwordResetPolicy) {
+      delete safeConfig.application.passwordResetPolicy
+    }
     res.json({ config: safeConfig })
   }
 }
